@@ -1,4 +1,18 @@
-const { User } = require('../models');
+const bcrypt = require('bcrypt');
+const crypto = require('crypto');
+const { Op } = require('sequelize');
+const { User, EmailVerificationToken } = require('../models');
+const EmailService = require('../services/emailService');
+
+const ERROR_CODES = {
+    VALIDATION_ERROR: 101,     // Ошибка валидации 
+    INVALID_CREDENTIALS: 201,     // Неверные учетные данные
+    UNAUTHORIZED: 202,     // Несанкционированный доступ
+    USER_BLOCKED: 301,    // Пользователь заблокирован
+    NOT_FOUND: 401, // Ресурс не найден
+    DUPLICATE: 402,    // Дубликат
+    SERVER_ERROR: 501,    // Серверная ошибка
+};
 
 module.exports.getProfile = async (req, res) => {
     try {
@@ -25,14 +39,199 @@ module.exports.getProfile = async (req, res) => {
         console.error('Ошибка при получении данных пользователя:', error);
         res.status(500).json({
             "message": "Ошибка сервера при получении данных пользователя",
-            "errCode": 1
+            "errCode": ERROR_CODES.SERVER_ERROR
         });
     }
 }
 
-module.exports.updateProfile = (req, res) => {
-    const data = [];
-    res.status(200).json({ "message": "Данные пользователя исправлены", "errCode": 0, "data": data })
+module.exports.updateProfile = async (req, res) => {
+    try {
+        // Получаем данные из тела запроса
+        const { name, email, password, newPassword } = req.body;
+
+        // Проверяем, что передано хотябы одно поле для обновления
+        if (!name && !email && !newPassword) {
+            return res.status(400).json({
+                "message": "Нужно указать хотябы одно поле для обновления",
+                "errCode": ERROR_CODES.VALIDATION_ERROR
+            });
+        }
+
+        // Ищем пользователя в БД
+        const user = await User.findByPk(req.user.id);
+
+        if (!user) {
+            return res.status(404).json({
+                "message": "Пользователь не найден",
+                "errCode": ERROR_CODES.NOT_FOUND
+            });
+        }
+
+        // Проверяем, не заблокирован ли пользователь
+        if (user.isBlocked) {
+            return res.status(403).json({
+                "message": "Пользователь заблокирован",
+                "errCode": ERROR_CODES.USER_BLOCKED
+            });
+        }
+
+        // Объект для хранения изменений
+        const updates = {};
+        let emailChanged = false;
+        let passwordChanged = false;
+
+        // Обновление имени 
+        if (name && name !== user.name) {
+            updates.name = name;
+        }
+
+        // Обновление email (если передан и отличается от текущего)
+        if (email && email !== user.email) {
+            // Проверяем уникальность email (только если email действительно передан)
+            const existingUser = await User.findOne({ where: { email } });
+            if (existingUser && existingUser.id !== user.id) {
+                return res.status(409).json({
+                    "message": "Пользователь с таким email уже существует",
+                    "errCode": ERROR_CODES.DUPLICATE
+                });
+            }
+
+            updates.email = email;
+            updates.isEmailVerified = false;
+            emailChanged = true;
+        }
+
+        // Обновление пароля (если передан)
+        if (newPassword) {
+            // Проверяем, передан ли текущий пароль
+            if (!password) {
+                return res.status(400).json({
+                    "message": "Для изменения пароля необходимо указать текущий пароль",
+                    "errCode": ERROR_CODES.VALIDATION_ERROR
+                });
+            }
+
+            // Проверяем текущий пароль
+            const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
+            if (!isPasswordValid) {
+                return res.status(401).json({
+                    "message": "Неверный текущий пароль",
+                    "errCode": ERROR_CODES.INVALID_CREDENTIALS
+                });
+            }
+
+            // Хэшируем новый пароль
+            const saltRounds = 10;
+            updates.passwordHash = await bcrypt.hash(newPassword, saltRounds);
+            passwordChanged = true;
+        }
+
+        // Ответ, если нет изменений
+        if (Object.keys(updates).length === 0) {
+            const userData = {
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                role: user.role,
+                avatarUrl: user.avatarUrl,
+                isEmailVerified: Boolean(user.isEmailVerified),
+                isBlocked: Boolean(user.isBlocked),
+                createdAt: user.createdAt,
+                updatedAt: user.updatedAt
+            };
+            
+            return res.status(200).json({
+                "message": "Нет изменений для обновления",
+                "errCode": 0,
+                "data": userData
+            });
+        }
+
+        // Применяем изменения
+        await user.update(updates);
+
+        // Если сменился email, генерируем токен подтверждения
+        if (emailChanged) {
+            // Удаляем старые непросроченные токены подтверждения
+            await EmailVerificationToken.destroy({
+                where: {
+                    userId: user.id,
+                    usedAt: null,
+                    expiresAt: { [Op.gt]: new Date() }
+                }
+            });
+
+            // Генерируем новый токен
+            const verificationToken = crypto.randomBytes(32).toString('hex');
+
+            // Сохраняем токен в базу
+            await EmailVerificationToken.create({
+                userId: user.id,
+                token: verificationToken,
+                expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+                usedAt: null
+            });
+
+            // Формируем ссылку подтверждения
+            const verificationLink = `${process.env.APP_URL}/api/v1/auth/verify?token=${verificationToken}`;
+
+            // Отправляем email с подтверждением
+            EmailService.sendVerificationEmail(email, user.name, verificationLink)
+                .then(result => {
+                    console.log('Письмо с подтверждением нового email отправлено:', result);
+                })
+                .catch(error => {
+                    console.error('Ошибка отправки письма подтверждения:', error);
+                });
+        }
+
+        // Если изменился пароль, отправляем уведомление
+        if (passwordChanged) {
+            EmailService.sendPasswordChangeEmail(user.email, user.name)
+                .then(result => {
+                    console.log('Уведомление об изменении пароля отправлено:', result);
+                })
+                .catch(error => {
+                    console.error('Ошибка отправки уведомления об изменении пароля:', error);
+                });
+        }
+
+        // Получаем обновленные данные пользователя
+        const updatedUser = await User.findByPk(user.id, {
+            attributes: { exclude: ['passwordHash'] }
+        });
+
+        // Формируем ответ
+        const data = {
+            id: updatedUser.id,
+            name: updatedUser.name,
+            email: updatedUser.email,
+            role: updatedUser.role,
+            avatarUrl: updatedUser.avatarUrl,
+            isEmailVerified: Boolean(updatedUser.isEmailVerified),
+            isBlocked: Boolean(updatedUser.isBlocked),
+            createdAt: updatedUser.createdAt,
+            updatedAt: updatedUser.updatedAt
+        };
+
+        // Сообщение в зависимости от изменений
+        let message = "Профиль успешно обновлен";
+        if (emailChanged) message += ". На новый email отправлено письмо с подтверждением";
+        if (passwordChanged) message += ". На email отправлено уведомление об изменении пароля";
+
+        res.status(200).json({
+            "message": message,
+            "errCode": 0,
+            "data": data
+        });
+
+    } catch (error) {
+        console.error('Ошибка при обновлении профиля:', error);
+        res.status(500).json({
+            "message": "Ошибка сервера при обновлении профиля",
+            "errCode": ERROR_CODES.SERVER_ERROR
+        });
+    }
 }
 
 module.exports.deleteProfile = (req, res) => {
