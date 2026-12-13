@@ -5,6 +5,16 @@ const { User, RefreshToken, EmailVerificationToken, PasswordResetToken } = requi
 const JWTService   = require('../services/jwt');
 const EmailService = require('../services/emailService');
 
+const ERROR_CODES = {
+    VALIDATION_ERROR: 101,     // Ошибка валидации 
+    INVALID_CREDENTIALS: 201,     // Неверные учетные данные
+    UNAUTHORIZED: 202,     // Несанкционированный доступ
+    USER_BLOCKED: 301,    // Пользователь заблокирован
+    NOT_FOUND: 401, // Ресурс не найден
+    DUPLICATE: 402,    // Дубликат
+    SERVER_ERROR: 501,    // Серверная ошибка
+}
+
 // Регистрация нового пользователя
 module.exports.signupUser = async (req, res) => {
     try {
@@ -15,7 +25,7 @@ module.exports.signupUser = async (req, res) => {
         if (!email || !password || !name) {
             return res.status(400).json({
                 "message": "Email, пароль и имя обязательны",
-                "errCode": 1,
+                "errCode": ERROR_CODES.VALIDATION_ERROR,
             });
         }
 
@@ -25,7 +35,7 @@ module.exports.signupUser = async (req, res) => {
         if (emailCheck) {
             return res.status(409).json({
                 "message": "Пользователь с данным email уже зарегистрирован",
-                "errCode": 1,
+                "errCode": ERROR_CODES.DUPLICATE,
             });
         }
         
@@ -91,7 +101,7 @@ module.exports.signupUser = async (req, res) => {
         console.error('Ошибка при регистрации:', error);
         res.status(500).json({
             "message": "Ошибка сервера при регистрации",
-            "errCode": 1,
+            "errCode": ERROR_CODES.SERVER_ERROR,
         });
     }
 }
@@ -106,7 +116,7 @@ module.exports.signinUser = async (req, res) => {
         if (!email || !password) {
             return res.status(400).json({
                 "message": "Email и пароль обязательны",
-                "errCode": 1,
+                "errCode": ERROR_CODES.VALIDATION_ERROR,
             });
         }
 
@@ -116,7 +126,7 @@ module.exports.signinUser = async (req, res) => {
         if (!user) {
             return res.status(401).json({
                 "message": "Неверный email или пароль",
-                "errCode": 1,
+                "errCode": ERROR_CODES.INVALID_CREDENTIALS,
             });
         }
 
@@ -126,7 +136,7 @@ module.exports.signinUser = async (req, res) => {
         if (!isPasswordValid) {
             return res.status(401).json({
                 "message": "Неверный email или пароль",
-                "errCode": 1,
+                "errCode": ERROR_CODES.INVALID_CREDENTIALS,
             });
         }
 
@@ -134,7 +144,7 @@ module.exports.signinUser = async (req, res) => {
         if (user.isBlocked) {
             return res.status(403).json({
                 "message": "Пользователь заблокирован",
-                "errCode": 1,
+                "errCode": ERROR_CODES.USER_BLOCKED,
             });
         }
 
@@ -218,7 +228,7 @@ module.exports.signinUser = async (req, res) => {
         console.error('Ошибка при входе:', error.message);
         res.status(500).json({
             "message": "Ошибка сервера при аутентификации",
-            "errCode": 1,
+            "errCode": ERROR_CODES.SERVER_ERROR,
         });
     }
 }
@@ -233,7 +243,7 @@ module.exports.signoutUser = async (req, res) => {
         if (!refreshToken) {
             return res.status(400).json({
                 "message": "Refresh токен обязателен для выхода",
-                "errCode": 1,
+                "errCode": ERROR_CODES.VALIDATION_ERROR,
             });
         }
 
@@ -249,7 +259,7 @@ module.exports.signoutUser = async (req, res) => {
         if (!tokenCheck) {
             return res.status(404).json({
                 "message": "Токен не найден или уже отозван",
-                "errCode": 1,
+                "errCode": ERROR_CODES.NOT_FOUND,
             });
         }
 
@@ -274,7 +284,7 @@ module.exports.signoutUser = async (req, res) => {
         console.error('Ошибка при выходе:', error);
         res.status(500).json({
             "message": "Ошибка сервера при выходе",
-            "errCode": 1,
+            "errCode": ERROR_CODES.SERVER_ERROR,
         });
     }
 }
@@ -289,7 +299,7 @@ module.exports.verifyEmail = async (req, res) => {
         if (!token) {
             return res.status(400).json({
                 "message": "Токен подтверждения обязателен",
-                "errCode": 1
+                "errCode": ERROR_CODES.VALIDATION_ERROR
             });
         }
 
@@ -305,8 +315,8 @@ module.exports.verifyEmail = async (req, res) => {
 
         if (!verificationToken) {
             return res.status(400).json({
-                "message": "Недействительный токен",
-                'errCode': 1
+                "message": "Недействительный или просроченный токен",
+                'errCode': ERROR_CODES.UNAUTHORIZED
             });
         }
 
@@ -352,7 +362,7 @@ module.exports.verifyEmail = async (req, res) => {
         console.error('Ошибка при подтверждении email:', error);
         res.status(500).json({
             "message": "Ошибка сервера при подтверждении email",
-            "errCode": 1
+            "errCode": ERROR_CODES.SERVER_ERROR
         });
     }
 }
@@ -367,7 +377,7 @@ module.exports.verifyEmailResend = async (req, res) => {
         if (!email) {
             return res.status(400).json({
                 "message": "Необходимо указать Email.",
-                "errCode": 1
+                "errCode": ERROR_CODES.VALIDATION_ERROR
             });
         }
 
@@ -384,9 +394,9 @@ module.exports.verifyEmailResend = async (req, res) => {
 
         // Проверяем, подтвержден ли уже email
         if (user.isEmailVerified) {
-            return res.status(400).json({
+            return res.status(200).json({
                 "message": "Email уже подтвержден",
-                "errCode": 1
+                "errCode": 0
             });
         }
 
@@ -432,7 +442,7 @@ module.exports.verifyEmailResend = async (req, res) => {
         console.error('Ошибка при повторной отправке письма:', error);
         res.status(500).json({
             "message": "Ошибка сервера при отправке письма",
-            "errCode": 1
+            "errCode": ERROR_CODES.SERVER_ERROR
         });
 
     }
@@ -448,7 +458,7 @@ module.exports.recoveryRequest = async (req, res) => {
         if (!email) {
             return res.status(400).json({
                 "message": "Email обязателен для восстановления пароля",
-                "errCode": 1
+                "errCode": ERROR_CODES.VALIDATION_ERROR
             });
         }
 
@@ -467,7 +477,7 @@ module.exports.recoveryRequest = async (req, res) => {
         if (user.isBlocked) {
             return res.status(403).json({
                 "message": "Пользователь заблокирован",
-                "errCode": 1
+                "errCode": ERROR_CODES.USER_BLOCKED
             });
         }
 
@@ -512,7 +522,7 @@ module.exports.recoveryRequest = async (req, res) => {
         console.error('Ошибка при запросе восстановления пароля:', error);
         res.status(500).json({
             "message": "Ошибка сервера при запросе восстановления пароля",
-            "errCode": 1
+            "errCode": ERROR_CODES.SERVER_ERROR
         });
     }
 }
@@ -527,7 +537,7 @@ module.exports.recoveryReset = async (req, res) => {
         if (!token || !newPassword) {
             return res.status(400).json({
                 "message": "Токен и новый пароль обязательны",
-                "errCode": 1
+                "errCode": ERROR_CODES.VALIDATION_ERROR
             });
         }
 
@@ -544,7 +554,7 @@ module.exports.recoveryReset = async (req, res) => {
         if (!resetToken) {
             return res.status(400).json({
                 "message": "Недействительный токен",
-                "errCode": 1
+                "errCode": ERROR_CODES.UNAUTHORIZED
             });
         }
 
@@ -552,7 +562,7 @@ module.exports.recoveryReset = async (req, res) => {
         if (resetToken.User.isBlocked) {
             return res.status(403).json({
                 "message": "Пользователь заблокирован",
-                "errCode": 1
+                "errCode": ERROR_CODES.USER_BLOCKED
             });
         }
 
@@ -598,7 +608,7 @@ module.exports.recoveryReset = async (req, res) => {
         console.error('Ошибка при сбросе пароля:', error);
         res.status(500).json({
             "message": "Ошибка сервера при сбросе пароля",
-            "errCode": 1
+            "errCode": ERROR_CODES.SERVER_ERROR
         });
     }
 }
