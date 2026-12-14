@@ -3,9 +3,8 @@ const crypto = require('crypto');
 const path   = require('path');
 const fs     = require('fs').promises;
 const { Op } = require('sequelize');
-const { User, EmailVerificationToken } = require('../models');
+const { User, EmailVerificationToken, Task } = require('../models');
 const EmailService = require('../services/emailService');
-const { error } = require('console');
 
 const ERROR_CODES = {
     VALIDATION_ERROR: 101,     // Ошибка валидации 
@@ -337,7 +336,7 @@ module.exports.uploadAvatar = async (req, res) => {
             try {
                 await fs.unlink(req.file.path);
             } catch (unlinkError) {
-                console.error('Ошибка при удалени загруженного файла:', unlinkError);
+                console.error('Ошибка при удалении загруженного файла:', unlinkError);
             }
 
             return res.status(404).json({
@@ -351,7 +350,7 @@ module.exports.uploadAvatar = async (req, res) => {
             try {
                 await fs.unlink(req.file.path);
             } catch (unlinkError) {
-                console.error('Ошибка при удалени загруженного файла:', unlinkError);
+                console.error('Ошибка при удалении загруженного файла:', unlinkError);
             }
 
             return res.status(403).json({
@@ -370,7 +369,7 @@ module.exports.uploadAvatar = async (req, res) => {
                 await fs.unlink(oldFilePath);
             } catch (unlinkError) {
                 if (unlinkError.code !== 'ENOENT') {
-                    console.error('Ошибка  при удалении  старого аватара:', unlinkError);
+                    console.error('Ошибка при удалении старого аватара:', unlinkError);
                 }
             }
         }
@@ -511,14 +510,215 @@ module.exports.deleteAvatar = async (req, res) => {
     }
 }
 
-module.exports.createTask = (req, res) => {
-    const data = [];
-    res.status(200).json({ "message": "Новая задача создана", "errCode": 0, "data": data })
+module.exports.createTask = async (req, res) => {
+    try {
+        // Получаем данные из тела запроса
+        const { title, description, status, deadline, assigneeId } = req.body;
+        
+        // ID текущего пользователя из middleware
+        const userId = req.user.id;
+
+        // Проверяем обязательные поля
+        if (!title) {
+            return res.status(400).json({
+                "message": "Название задачи обязательно",
+                "errCode": ERROR_CODES.VALIDATION_ERROR
+            });
+        }
+
+        // Проверяем существование пользователя, которому назначается задача (если указан assigneeId)
+        if (assigneeId) {
+            const assignee = await User.findByPk(assigneeId);
+            if (!assignee) {
+                return res.status(404).json({
+                    "message": "Пользователь для назначения задачи не найден",
+                    "errCode": ERROR_CODES.NOT_FOUND
+                });
+            }
+            
+            // Проверяем, не заблокирован ли пользователь
+            if (assignee.isBlocked) {
+                return res.status(403).json({
+                    "message": "Пользователь, которому назначается задача, заблокирован",
+                    "errCode": ERROR_CODES.USER_BLOCKED
+                });
+            }
+        }
+
+        // Проверяем корректность статуса (если передан)
+        const validStatuses = ['NEW', 'IN_PROGRESS', 'DONE', 'ARCHIVED'];
+        if (status && !validStatuses.includes(status)) {
+            return res.status(400).json({
+                "message": `Неверный статус задачи. Допустимые значения: ${validStatuses.join(', ')}`,
+                "errCode": ERROR_CODES.VALIDATION_ERROR
+            });
+        }
+
+        // Проверяем дату дедлайна (если передана)
+        if (deadline) {
+            const deadlineDate = new Date(deadline);
+            if (isNaN(deadlineDate.getTime())) {
+                return res.status(400).json({
+                    "message": "Неверный формат даты дедлайна",
+                    "errCode": ERROR_CODES.VALIDATION_ERROR
+                });
+            }
+            
+            // Проверяем, что дедлайн не в прошлом
+            if (deadlineDate < new Date()) {
+                return res.status(400).json({
+                    "message": "Дедлайн не может быть в прошлом",
+                    "errCode": ERROR_CODES.VALIDATION_ERROR
+                });
+            }
+        }
+
+        // Создаем задачу
+        const task = await Task.create({
+            title,
+            description: description || null,
+            status: status || 'NEW',
+            deadline: deadline || null,
+            assigneeId: assigneeId || null,
+            createdById: userId
+        });
+
+        // Загружаем связанные данные для ответа
+        const createdTask = await Task.findByPk(task.id, {
+            include: [
+                {
+                    model: User,
+                    as: 'Assignee',
+                    attributes: ['id', 'name', 'email']
+                },
+                {
+                    model: User,
+                    as: 'Creator',
+                    attributes: ['id', 'name', 'email']
+                }
+            ]
+        });
+
+        const data = {
+            id: createdTask.id,
+            title: createdTask.title,
+            description: createdTask.description,
+            status: createdTask.status,
+            deadline: createdTask.deadline,
+            assignee: createdTask.Assignee ? {
+                id: createdTask.Assignee.id,
+                name: createdTask.Assignee.name,
+                email: createdTask.Assignee.email
+            } : null,
+            creator: {
+                id: createdTask.Creator.id,
+                name: createdTask.Creator.name,
+                email: createdTask.Creator.email
+            },
+            createdAt: createdTask.createdAt,
+            updatedAt: createdTask.updatedAt
+        };
+
+        res.status(201).json({
+            "message": "Новая задача создана",
+            "errCode": 0,
+            "data": data
+        });
+
+    } catch (error) {
+        console.error('Ошибка при создании задачи:', error);
+        res.status(500).json({
+            "message": "Ошибка сервера при создании задачи",
+            "errCode": ERROR_CODES.SERVER_ERROR
+        });
+    }
 }
 
-module.exports.getTask = (req, res) => {
-    const data = [];
-    res.status(200).json({ "message": "Список задач получен", "errCode": 0, "data": data })
+module.exports.getTask = async (req, res) => {
+    try {
+        const userId = req.user.id;
+
+        // Получаем задачи пользователя
+        const tasks = await Task.findAll({
+            where: {
+                [Op.or]: [
+                    { assigneeId: userId },
+                    { createdById: userId }
+                ],
+                deletedAt: null
+            },
+            include: [
+                {
+                    model: User,
+                    as: 'Assignee',
+                    attributes: ['id', 'name', 'email']
+                },
+                {
+                    model: User,
+                    as: 'Creator',
+                    attributes: ['id', 'name', 'email']
+                }
+            ],
+            order: [['createdAt', 'DESC']]
+        });
+
+        // Разделяем задачи на группы
+        const assignedTasks = [];  // Задачи, где пользователь исполнитель
+        const createdTasks = [];   // Задачи, где пользователь создатель
+        const otherTasks = [];     // Задачи, где пользователь и то и другое
+
+        tasks.forEach(task => {
+            const isAssignee = task.assigneeId === userId;
+            const isCreator = task.createdById === userId;
+
+            const taskData = {
+                id: task.id,
+                title: task.title,
+                description: task.description,
+                status: task.status,
+                deadline: task.deadline,
+                assignee: task.Assignee ? {
+                    id: task.Assignee.id,
+                    name: task.Assignee.name,
+                    email: task.Assignee.email
+                }: null,
+                creator: task.Creator ? {
+                    id: task.Creator.id,
+                    name: task.Creator.name,
+                    email: task.Creator.email
+                }: null,
+                createdAt: task.createdAt,
+                updatedAt: task.updatedAt
+            };
+
+            if (isAssignee && isCreator) {
+                otherTasks.push(taskData);
+            } else if (isAssignee) {
+                assignedTasks.push(taskData);
+            } else if (isCreator) {
+                createdTasks.push(taskData);
+            }
+        });
+
+        const data = {
+            assignedTasks: assignedTasks,
+            createdTasks: createdTasks,
+            otherTasks: otherTasks,
+        };
+
+        res.status(200).json({
+            "message": "Список задач получен",
+            "errCode": 0,
+            "data": data
+        });
+
+    } catch (error) {
+        console.error('Ошибка при получении списка задач:', error);
+        res.status(500).json({
+            "message": "Ошибка сервера при получении списка задач",
+            "errCode": ERROR_CODES.SERVER_ERROR
+        });
+    }
 }
 
 module.exports.getTaskById = (req, res) => {
