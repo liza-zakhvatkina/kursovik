@@ -65,7 +65,6 @@ const AVATARS_DIR = path.join(__dirname, '../../uploads/avatars');
 module.exports.getProfile = async (req, res) => {
     try {
 
-        const data = {
         const data = formatUserResponse(req.user);
 
         res.status(200).json({
@@ -167,7 +166,6 @@ module.exports.updateProfile = async (req, res) => {
 
         // Ответ, если нет изменений
         if (Object.keys(updates).length === 0) {
-            const userData = {
             const userData = formatUserResponse(req.user);
             return res.status(200).json({
                 "message": "Нет изменений для обновления",
@@ -385,7 +383,6 @@ module.exports.uploadAvatar = async (req, res) => {
         });
 
         // Формируем ответ
-        const data = {
         const data = formatUserResponse(updatedUser);
 
         res.status(200).json({
