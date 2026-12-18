@@ -4,16 +4,8 @@ const { Op } = require('sequelize');
 const { User, RefreshToken, EmailVerificationToken, PasswordResetToken } = require('../models');
 const JWTService   = require('../services/jwt');
 const EmailService = require('../services/emailService');
-
-const ERROR_CODES = {
-    VALIDATION_ERROR: 101,     // Ошибка валидации 
-    INVALID_CREDENTIALS: 201,     // Неверные учетные данные
-    UNAUTHORIZED: 202,     // Несанкционированный доступ
-    USER_BLOCKED: 301,    // Пользователь заблокирован
-    NOT_FOUND: 401, // Ресурс не найден
-    DUPLICATE: 402,    // Дубликат
-    SERVER_ERROR: 501,    // Серверная ошибка
-}
+const { ERROR_CODES } = require('../utils/errorCodes');
+const { timeParser } = require('../utils/timeParser');
 
 // Регистрация нового пользователя
 module.exports.signupUser = async (req, res) => {
@@ -60,7 +52,7 @@ module.exports.signupUser = async (req, res) => {
         await EmailVerificationToken.create({
             userId: user.id,
             token: verificationToken,
-            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 часа
+            expiresAt: new Date(Date.now() + timeParser(process.env.EMAIL_VERIFICATION_EXPIRES)),
             usedAt: null
         });
 
@@ -140,6 +132,14 @@ module.exports.signinUser = async (req, res) => {
             });
         }
 
+        // Проверка подтверждения email
+        if (!user.isEmailVerified) {
+            return res.status(400).json({
+                "message": "Email не подтвержден. Подтвердите email, перейдя по ссылке из письма, отправленного на указанный email",
+                "errCode": ERROR_CODES.VALIDATION_ERROR
+            });
+        }
+
         // Проверка блокировки пользователя
         if (user.isBlocked) {
             return res.status(403).json({
@@ -195,7 +195,7 @@ module.exports.signinUser = async (req, res) => {
         await RefreshToken.create({
             userId: user.id,
             token: refreshToken,
-            expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            expiresAt: new Date(Date.now() + timeParser(process.env.JWT_REFRESH_EXPIRES || '7d')),
             isRevoked: false
         });
 
@@ -416,7 +416,7 @@ module.exports.verifyEmailResend = async (req, res) => {
         await EmailVerificationToken.create({
             userId: user.id,
             token: verificationToken,
-            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 часа
+            expiresAt: new Date(Date.now() + timeParser(process.env.EMAIL_VERIFICATION_EXPIRES)),
             usedAt: null
         });
 
@@ -497,7 +497,7 @@ module.exports.recoveryRequest = async (req, res) => {
         await PasswordResetToken.create({
             userId: user.id,
             token: resetToken,
-            expiresAt: new Date(Date.now() + 60 * 60 * 1000), // 1 час
+            expiresAt: new Date(Date.now() + timeParser(process.env.PASSWORD_RESET_EXPIRES)),
             usedAt: null
         });
 

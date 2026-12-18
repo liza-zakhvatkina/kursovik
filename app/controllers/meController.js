@@ -1,64 +1,12 @@
 const bcrypt = require('bcrypt');
 const crypto = require('crypto');
 const path   = require('path');
-const fs     = require('fs').promises;
 const { Op } = require('sequelize');
-const { User, EmailVerificationToken, Task } = require('../models');
-const EmailService = require('../services/emailService');
-
-const ERROR_CODES = {
-    VALIDATION_ERROR: 101,     // Ошибка валидации 
-    INVALID_CREDENTIALS: 201,     // Неверные учетные данные
-    UNAUTHORIZED: 202,     // Несанкционированный доступ
-    USER_BLOCKED: 301,    // Пользователь заблокирован
-    NOT_FOUND: 401, // Ресурс не найден
-    DUPLICATE: 402,    // Дубликат
-    SERVER_ERROR: 501,    // Серверная ошибка
-};
-
-const formatUserResponse = (user) => ({
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    role: user.role,
-    avatarUrl: user.avatarUrl,
-    isEmailVerified: Boolean(user.isEmailVerified),
-    isBlocked: Boolean(user.isBlocked),
-    createdAt: user.createdAt,
-    updatedAt: user.updatedAt
-});
-
-const formatTaskResponse = (task) => ({
-    id: task.id,
-    title: task.title,
-    description: task.description,
-    status: task.status,
-    deadline: task.deadline,
-    assignee: task.Assignee ? {
-        id: task.Assignee.id,
-        name: task.Assignee.name,
-        email: task.Assignee.email,
-        avatarUrl: task.Assignee.avatarUrl || null
-    } : null,
-    creator: task.Creator ? {
-        id: task.Creator.id,
-        name: task.Creator.name,
-        email: task.Creator.email,
-        avatarUrl: task.Creator.avatarUrl || null
-    } : null,
-    createdAt: task.createdAt,
-    updatedAt: task.updatedAt
-});
-
-const deleteFile = async (filePath) => {
-    try {
-        await fs.unlink(filePath);
-    } catch (error) {
-        if (error.code !== 'ENOENT') {
-            console.error('Ошибка при удалении файла:', error);
-        }
-    }
-};
+const EmailService    = require('../services/emailService');
+const { ERROR_CODES } = require('../utils/errorCodes');
+const { deleteFile }  = require('../utils/deleteFile');
+const { User, EmailVerificationToken, Task }     = require('../models');
+const { formatUserResponse, formatTaskResponse } = require('../utils/responseFormatter');
 
 const AVATARS_DIR = path.join(__dirname, '../../uploads/avatars');
 
