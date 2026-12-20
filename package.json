@@ -6,9 +6,10 @@
   "author": "liza",
   "type": "commonjs",
   "main": "index.js",
-  "scripts": {
+    "scripts": {
     "start:dev": "nodemon index",
     "start": "node index",
+    "seed:admin": "node db/seeds/create-admin.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "dependencies": {
@@ -23,6 +24,8 @@
     "nodemon": "^3.1.11",
     "path": "^0.12.7",
     "sequelize": "^6.37.7",
-    "sequelize-cli": "^6.6.3"
+    "sequelize-cli": "^6.6.3",
+    "swagger-jsdoc": "^6.3.0",
+    "swagger-ui-express": "^5.0.1"
   }
 }

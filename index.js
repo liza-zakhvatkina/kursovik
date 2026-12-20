@@ -3,6 +3,8 @@ const router  = require('./app/router');
 const morgan  = require('morgan');
 const path    = require('path');
 const dotenv  = require('dotenv').config();
+const swaggerUi = require('swagger-ui-express');
+const swaggerSpec = require('./app/utils/swagger');
 
 const { sequelize } = require('./app/models');
 
@@ -20,6 +22,8 @@ const host = process.env.APP_HOST;
 
 app.use(morgan('combined'));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+app.use('/api/v1/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 router(app);
 
