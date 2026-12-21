@@ -5,6 +5,7 @@ const path    = require('path');
 const dotenv  = require('dotenv').config();
 const swaggerUi = require('swagger-ui-express');
 const swaggerSpec = require('./app/utils/swagger');
+const errorMiddleware = require('./app/middlewares/errorMiddleware');
 
 const { sequelize } = require('./app/models');
 
@@ -26,6 +27,8 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use('/api/v1/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 router(app);
+
+app.use(errorMiddleware);
 
 app.listen(port, host, () => {
     console.log(`Сервер запущен на порту ${port}`);
