@@ -115,6 +115,21 @@ meRouter.delete('/upload', meController.deleteAvatar);
  *     tags: [Me / Tasks]
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: status
+ *         required: false
+ *         schema:
+ *           type: string
+ *           enum: [NEW, IN_PROGRESS, DONE, ARCHIVED]
+ *         description: Фильтр по статусу задачи
+ *       - in: query
+ *         name: sort
+ *         required: false
+ *         schema:
+ *           type: string
+ *           example: "-deadline"
+ *         description: "Сортировка: поле или -поле (createdAt, updatedAt, deadline, title, status)"
  *     responses:
  *       200:
  *         description: Список задач

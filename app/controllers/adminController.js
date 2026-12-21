@@ -1,4 +1,4 @@
-const { User, Task } = require('../models');
+const { User, task: Task } = require('../models');
 const { Op } = require('sequelize');
 const { ERROR_CODES } = require('../utils/errorCodes');
 const { formatUserResponse, formatTaskResponse } = require('../utils/responseFormatter');

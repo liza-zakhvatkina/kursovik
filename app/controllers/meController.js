@@ -5,7 +5,7 @@ const { Op } = require('sequelize');
 const EmailService    = require('../services/emailService');
 const { ERROR_CODES } = require('../utils/errorCodes');
 const { deleteFile }  = require('../utils/deleteFile');
-const { User, EmailVerificationToken, Task }     = require('../models');
+const { User, EmailVerificationToken, task: Task } = require('../models');
 const { formatUserResponse, formatTaskResponse } = require('../utils/responseFormatter');
 
 const AVATARS_DIR = path.join(__dirname, '../../uploads/avatars');
@@ -538,16 +538,52 @@ module.exports.createTask = async (req, res) => {
 module.exports.getTasksList = async (req, res) => {
     try {
         const userId = req.user.id;
+        const { status, sort } = req.query;
+
+        // Базовое условие WHERE
+        const where = {
+            [Op.or]: [
+                { assigneeId: userId },
+                { createdById: userId }
+            ],
+            deletedAt: null
+        };
+
+        // Фильтрация по статусу (если передан ?status=...)
+        const validStatuses = ['NEW', 'IN_PROGRESS', 'DONE', 'ARCHIVED'];
+        if (status) {
+            if (!validStatuses.includes(status)) {
+                return res.status(400).json({
+                    "message": `Неверный статус. Допустимые значения: ${validStatuses.join(', ')}`,
+                    "errCode": ERROR_CODES.VALIDATION_ERROR
+                });
+            }
+            where.status = status;
+        }
+
+        // Сортировка (если передан ?sort=field или ?sort=-field)
+        const allowedSortFields = ['createdAt', 'updatedAt', 'deadline', 'title', 'status'];
+        let sortField = 'createdAt';
+        let sortDirection = 'DESC';
+
+        if (sort) {
+            const isDesc = sort.startsWith('-');
+            const field = isDesc ? sort.slice(1) : sort;
+
+            if (!allowedSortFields.includes(field)) {
+                return res.status(400).json({
+                    "message": `Неверное поле для сортировки. Допустимые поля: ${allowedSortFields.join(', ')}`,
+                    "errCode": ERROR_CODES.VALIDATION_ERROR
+                });
+            }
+
+            sortField = field;
+            sortDirection = isDesc ? 'DESC' : 'ASC';
+        }
 
         // Получаем задачи пользователя
         const tasks = await Task.findAll({
-            where: {
-                [Op.or]: [
-                    { assigneeId: userId },
-                    { createdById: userId }
-                ],
-                deletedAt: null
-            },
+            where,
             include: [
                 {
                     model: User,
@@ -560,13 +596,13 @@ module.exports.getTasksList = async (req, res) => {
                     attributes: ['id', 'name', 'email', 'avatarUrl']
                 }
             ],
-            order: [['createdAt', 'DESC']]
+            order: [[sortField, sortDirection]]
         });
 
         // Разделяем задачи на группы
-        const assignedTasks = [];  // Задачи, где пользователь исполнитель
-        const createdTasks = [];   // Задачи, где пользователь создатель
-        const otherTasks = [];     // Задачи, где пользователь и то и другое
+        const assignedTasks = [];
+        const createdTasks = [];
+        const otherTasks = [];
 
         tasks.forEach(task => {
             const isAssignee = task.assigneeId === userId;
