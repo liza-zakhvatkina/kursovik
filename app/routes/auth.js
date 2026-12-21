@@ -1,4 +1,9 @@
 const express        = require('express');
+const {
+  validateSignup,
+  validateSignin,
+  validateRecoveryReset,
+} = require('../middlewares/validationMiddleware');
 const authRouter     = express.Router();
 const authController = require('../controllers/authController');
 
@@ -34,7 +39,7 @@ authRouter.use(express.json());
  *       400:
  *         description: Ошибка валидации
  */
-authRouter.post('/signup',          authController.signupUser);
+authRouter.post('/signup',          validateSignup,         authController.signupUser);
 
 /**
  * @swagger
@@ -62,7 +67,7 @@ authRouter.post('/signup',          authController.signupUser);
  *       401:
  *         description: Неверный email или пароль
  */
-authRouter.post('/signin',          authController.signinUser);
+authRouter.post('/signin',          validateSignin,         authController.signinUser);
 
 /**
  * @swagger
@@ -122,7 +127,7 @@ authRouter.post('/recovery/request', authController.recoveryRequest);
  *       200:
  *         description: Пароль успешно изменён
  */
-authRouter.post('/recovery/reset',  authController.recoveryReset);
+authRouter.post('/recovery/reset',  validateRecoveryReset,  authController.recoveryReset);
 
 /**
  * @swagger
